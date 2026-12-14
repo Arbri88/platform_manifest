@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<manifest>
+  <remote name="private-os" fetch="https://github.com/Arbri88/"/>
+
+  <!-- Require a fresh review when a new upstream release changes either base. -->
+  <extend-project name="branding" path="branding" remote="private-os"
+      base-rev="c0115f61f1fec0ae4d0a7a7b45d08845c0b8ad8e"
+      revision="371c9d24fa6441ee1be8e99ce6a41afeeceb3cde"
+      upstream="refs/heads/private-os" dest-branch="refs/heads/private-os"/>
+  <extend-project name="platform_packages_apps_SetupWizard2"
+      path="packages/apps/SetupWizard2" remote="private-os"
+      base-rev="3982cfc3536620c17b2ec5c3494af0fb2a58a633"
+      revision="2503b8a3eff0ea6178ef39ca1e164abfd0c1888b"
+      upstream="refs/heads/private-os" dest-branch="refs/heads/private-os"/>
+</manifest>
