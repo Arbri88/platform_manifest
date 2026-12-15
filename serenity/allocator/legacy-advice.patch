@@ -1,0 +1,16 @@
+diff --git a/memory.c b/memory.c
+--- a/memory.c
++++ b/memory.c
+@@ -100,5 +100,10 @@
+ void memory_purge(void *ptr, size_t size) {
+-    if (unlikely(madvise(ptr, size, MADV_DONTNEED_LOCKED))) {
+-        fatal_error("madvise failure");
++    if (madvise(ptr, size, MADV_DONTNEED_LOCKED) == 0) {
++        return;
+     }
++    // Some 5.15 kernels lack advice 24. A locked mapping must still fail.
++    if (errno == EINVAL && madvise(ptr, size, MADV_DONTNEED) == 0) {
++        return;
++    }
++    fatal_error("madvise failure");
+ }

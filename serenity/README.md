@@ -1,6 +1,6 @@
 # Private OS on the Redmi A5 EEA
 
-**Development only. No phone image has been built or booted.** The first experiment keeps Xiaomi's kernel, modem, device drivers and boot firmware. It asks whether the Android 17 framework from this fork can work with those parts. It cannot remove all Xiaomi software or turn the phone into a supported GrapheneOS device.
+**Development only. Two ARM images built. The Redmi remains locked on stock Android 15.** The experiment keeps Xiaomi's kernel, modem, device drivers and boot firmware. It asks whether the Android 17 framework from this fork can work with those parts. It cannot remove all Xiaomi software or turn the phone into a supported GrapheneOS device.
 
 ## What the phone needs
 
@@ -10,11 +10,41 @@ The [device profile](eea.json) targets the Redmi A5 **25028RN03Y**, product `ser
 | --- | --- | --- |
 | CPU and apps | Vendor lists arm64-v8a, armeabi-v7a and armeabi with zygote64_32 | Keep both ARM runtimes and the dual-architecture WebView |
 | Vendor baseline | Android 15 system, vendor SDK 33, VNDK 33, SELinux 33.0 and framework compatibility level 7 | Check for those compatibility files in the resulting image |
-| System filesystem | Stock vendor mount table lists EROFS and ext4 for system | Start with the default raw ext4 GSI. The mount table does not establish signature acceptance |
+| System filesystem | Stock vendor mount table lists EROFS and ext4 for system | The compressed development image uses EROFS. The mount table does not establish signature acceptance |
 | Storage | The seven stock images total 4,080,762,880 bytes in a 5,364,514,816-byte dynamic group | System is 1,367,240,704 bytes. Holding the other images fixed leaves an upper bound of 2,650,992,640 bytes for system |
 | Updates | The OTA uses A/B snapshots | The active slot was A with no update pending. Check future update space separately |
 
 A USB inspection on this EEA release confirmed 4 KiB pages, the seven image allocations and the group size. The free space in the group is 1,283,751,936 bytes. This is separate from free user storage. The physical alignment is 1 MiB. The build does not resize, erase or flash anything.
+
+## ARM64 development results
+
+On 15 December 2026 the lab built two Android 17 system images. Both used development keys. Neither has booted Android on this handset.
+
+| Result | First ext4 build | Revised EROFS build |
+| --- | --- | --- |
+| Raw image including integrity data | 3,745,906,688 bytes | 2,428,997,632 bytes |
+| Android interface and kernel check | Incompatible, exit 65 | Compatible, exit 0 with 44 active APEX modules |
+| Filesystem and development key verification | Passed | Passed |
+| Existing system allocation | Too large | Too large by 1,061,756,928 bytes |
+| Rehearsal of a larger allocation | Rejected | Accepted in memory with 221,249,536 aligned bytes left |
+
+The EROFS SHA-256 is `84ff77319f08ab9dd59094d1cd980b697db5376dfe35d9f9590362ba1daebe28`. Android's `liblp` recreated every active extent and the empty second slot from the USB storage map. It accepted the new size without moving any of the other six partitions. The model used 102,400 adjacent bytes and a second extent. Future updates, snapshots and recovery still need testing. No actual partition changed. The [Android dynamic partition documentation](https://source.android.com/docs/core/ota/dynamic_partitions/implement) explains why the group size and physical alignment both matter.
+
+### What passed
+
+- The revised build keeps the [original launch API](https://source.android.com/docs/core/architecture/api-flags) at 35 and vendor API at 33. It adds [33 exact vendor declarations](eea-matrix.xml) from this variant to the product compatibility matrix. They describe services. Only hardware testing can establish whether those services work.
+- Stock firmware passed the Android check with 36 active APEX modules. Two independent inspections of the compressed image produced identical results using the actual stock vendor and ODM XML, SKU, kernel version and configuration. Checks covered both ARM runtimes, the packaged 4 KiB-compatible dual-ABI WebView, the setup app and Privacy controls.
+- All 163 APKs had readable package identities. The inventory did not find Google Play services, Play Store, Google Services Framework or the four Xiaomi app IDs checked. The separate factory vendor partition still carries seven apps. The APN list contained 3,875 entries, including 21 for Norway. Registration and calls remain untested.
+- Five isolated ARM program tests passed. The service manager and volume daemon dependency checks succeeded. Both app launchers and the USB debugging daemon needed explicit library paths to their active modules in the lab. The generated runtime namespaces remain untested.
+- Two ARM64 virtual machines with generic 5.15.41 and 6.6.119 kernels mounted the EROFS image read-only. The packaged linker and Toybox ran in a minimal test environment. An unprivileged process read the carrier list and its own executable, and access to root-only `build.prop` was denied as expected. The guests booted a test harness. The full launcher and setup tests used the separate x86-64 emulator.
+- The VNDK check found all 326 expected library paths. Of 78,949 reference exports, 52 names were missing and 18 were added. None of 109,588 imports in 1,360 stock libraries or 9,675 imports in 113 dynamic factory executables referenced those 52 names. Two more executables were static. These checks do not cover late loading, data layouts or every symbol version.
+
+### Open issues
+
+- The platform and vendor security policies compiled under the normal loader settings. The separate strict SELinux test returned 255. Counting ordinary and extended assertions, stock had 113 failed checks, the development image had 284 and a separately built non-debug framework policy had 200. The non-debug test built policy files only. Its 52 additional vendor assertion sites need investigation. These counts do not represent a count of vulnerabilities.
+- The host init checker accepted the 82 system-side scripts. Adding factory vendor and ODM scripts produced 12 errors for unspecified service accounts. The same 12 appeared with the factory scripts alone. The [target parser](https://github.com/GrapheneOS/platform_system_core/blob/d60ff1510b60750246f34d384f7bf184a3fcb34f/init/service_parser.cpp#L682) treats this condition as a warning at vendor API 33. Runtime behavior remains unverified.
+- The stock phone registers an extra telephony service and two audio extensions absent from the candidate framework declarations. Test the modem, SIMs, speakers, microphones and calls. The normal audio adapter alone is insufficient evidence.
+- Both test kernels and the handset use 39-bit addresses. The default hardened memory allocator needs more. A [standalone compatibility experiment](allocator/README.md) passed six times on the actual handset. The experiment is separate from the system image.
 
 ## What changed
 
@@ -24,7 +54,7 @@ The [build helper](../serenity.py) checks the pinned source revision, runs a par
 
 ## Reproduce the checks
 
-Start from a new [Repo checkout](../README.md). For a source review alone, sync the three projects below. The host needs Git, GNU Make and Python 3.
+Start from a new [Repo checkout](../README.md). For a source review alone, sync the three projects below. The host needs Git, GNU Make and Python 3.10 or newer.
 
 ```sh
 repo sync -c --no-tags build/make branding packages/apps/SetupWizard2
@@ -34,18 +64,40 @@ SERENITY_SOURCE="$PWD" python3 -B -m unittest discover -s .repo/manifests -p tes
 
 With one authorized USB phone, `python3 -B .repo/manifests/serenity.py --usb` reads selected vendor properties, page size and boot state. It prints no serial number. USB debugging does not grant installation permission.
 
-Use the [upstream build dependencies](https://grapheneos.org/build#build-dependencies), a full checkout on x86-64 Linux and e2fsprogs. The command below selects `aosp_arm64-cur-userdebug`, clears `OFFICIAL_BUILD` and uses the checkout-relative output directory `out/serenity`. It requests `systemimage` along with `checkvintf`, `apexd_host`, `deapexer`, `debugfs`, `fsck.erofs` and `avbtool`. Building the tools leaves the device-specific tests for a separate step.
+Use a full checkout with the [upstream build dependencies](https://grapheneos.org/build#build-dependencies) on x86-64 Linux. The builder needs Git, Python 3.10 or newer, GNU Make, e2fsprogs and sufficient disk space for both source and output. A dedicated tree prevents concurrent modifications. The overlay is reversed on normal exit and exceptions.
 
-The helper reads the ext4 image with debugfs to check the system identity, setup apps and compatibility files. It checks both ARM runtime libraries and both WebView engine libraries. The load segments and stored APK entries must match the phone's 4 KiB memory pages. Allow about 300 MiB of temporary disk space for the WebView APK.
+The read-only [capture tool](capture.py) requires the exact stock EEA firmware and a single USB-authorized phone. It compares the 40 vendor and ODM XML files and kernel against fixed digests. Keep the resulting metadata private. If using a separate Linux builder, securely transfer the archive and verify its printed SHA-256 before extracting it there.
 
-An image above the dynamic group ceiling fails. For smaller images the helper separately reports whether they fit the current system partition. Read that result even if the command exits successfully.
+```sh
+python3 -B .repo/manifests/serenity/capture.py "$HOME/stock-vintf.zip"
+```
+
+From the Android checkout on the builder, use a new directory for the extracted files and for each report.
 
 ```sh
 repo sync -c --no-tags
-python3 -B .repo/manifests/serenity.py --build
+umask 077
+mkdir "$HOME/stock-vintf"
+unzip -q "$HOME/stock-vintf.zip" -d "$HOME/stock-vintf"
+tools=.repo/manifests/serenity
+python3 -B -m unittest discover -s "$tools" -q
+python3 -B "$tools/verify_vintf.py" --inputs "$HOME/stock-vintf" --preflight
+python3 -B "$tools/compact.py" "$PWD" --source-only
+python3 -B "$tools/compact.py" "$PWD" --build --inputs "$HOME/stock-vintf" --results "$HOME/arm-report"
 ```
 
-To inspect an existing local result use `python3 -B .repo/manifests/serenity.py --image out/serenity/target/product/generic_arm64/system.img`. Passing these checks does not validate signing, contents of APKs, service behavior or bootability. The [Android GSI documentation](https://source.android.com/docs/core/tests/vts/gsi) explains the purpose and limits of generic system images.
+The [compressed builder](compact.py) uses `aosp_arm64-cur-userdebug` with `OFFICIAL_BUILD` unset. It applies [the compression changes](erofs.patch) to Make and Soong. The measured run reused a previous ext4 build with `--previous` pointing to an independent byte-for-byte backup. A clean checkout can start directly with the compressed target. Never overwrite the sole copy of an earlier image.
+
+Read `image.json` in the report directory even when compilation succeeds. The inspector returns a nonzero exit if the image exceeds the current partition. The measured EROFS run returned 1 for this reason. Use a fresh output directory to check an existing development image or the original stock metadata again.
+
+```sh
+host=out/serenity/host/linux-x86
+image=out/serenity/target/product/generic_arm64/system.img
+python3 -B "$tools/verify_vintf.py" --host "$host" --inputs "$HOME/stock-vintf" --stock --results "$HOME/stock-report"
+python3 -B "$tools/inspect_arm.py" --host "$host" --inputs "$HOME/stock-vintf" --image "$image" --manifest .repo/manifests --results "$HOME/repeat-report"
+```
+
+The original `serenity.py --build` and `--image` commands are for the raw ext4 experiment. The separate lab tests for kernel guests, partition allocation, stock executable imports, security policy comparisons and hardware remain outside the basic image inspector. See [Android GSI testing](https://source.android.com/docs/core/tests/vts/gsi) for background.
 
 ## Evidence from the EEA update
 
@@ -75,6 +127,6 @@ These counts measure declarations only. The script handles this firmware's full-
 
 ## What still blocks installation
 
-1. Compile the complete image, measure it and inspect the actual files. Run Android's full compatibility check with the assembled framework, vendor and ODM manifests, activated APEX metadata, device properties and kernel configuration. Resolve any failures before hardware testing.
+1. Resolve strict policy conflicts, decide how to integrate compatible memory protection and validate stock hardware services under the new framework. Test storage changes and signed updates on a recoverable target.
 2. Confirm a manufacturer-authorized installation path and a complete, tested recovery path for the exact variant. The earlier phone report showed a locked bootloader. The OEM unlocking toggle alone does not change that state. The x86-64 emulator archive cannot run on this phone.
 3. Confirm verified boot and maintenance of the device-specific firmware. Test the [hardware and release checklist](../PLAN.md#4-qualify-a-release) on a recoverable device. A system-only development build cannot replace the kernel, establish support for custom signing keys or deliver vendor security patches.

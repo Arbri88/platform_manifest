@@ -2,13 +2,13 @@
 
 An independent Android 17 QPR2 development fork based on the [GrapheneOS 2026121000 release](https://grapheneos.org/releases#2026121000). The working name describes this project and makes no security claim.
 
-See the [replacement plan](PLAN.md) for the current checks, hardware requirements and release criteria. There is no Redmi A5 installation image.
+See the [replacement plan](PLAN.md) for the current checks, hardware requirements and release criteria. The ARM64 system image is a lab prototype. Installation on the Redmi A5 remains blocked.
 
 The fork customizes the [startup artwork](https://github.com/Arbri88/branding/tree/371c9d24fa6441ee1be8e99ce6a41afeeceb3cde) and [setup screen](https://github.com/Arbri88/platform_packages_apps_SetupWizard2/tree/8b70e55540bde31a3d6e931a1cdb2f8b99d14552). It also adds [Privacy controls](https://github.com/Arbri88/platform_packages_apps_SetupWizard2/tree/8b70e55540bde31a3d6e931a1cdb2f8b99d14552/controls), an unprivileged app selected alongside the setup wizard. Device support, kernel and platform security components come from the upstream release.
 
-The x86-64 development image booted in Android Emulator. A fresh virtual device created from the packaged image completed offline setup, reached the launcher and reopened Privacy controls after a reboot. See the [emulator results](PLAN.md#2-boot-the-system-in-an-emulator). Physical hardware remains untested.
+The x86-64 development image booted in Android Emulator. A fresh virtual device created from the packaged image completed offline setup, reached the launcher and reopened Privacy controls after a reboot. See the [emulator results](PLAN.md#2-boot-the-system-in-an-emulator). The full system has only booted on virtual x86-64 hardware.
 
-The [Redmi A5 EEA investigation](serenity/README.md) adds a separate ARM64 system build configuration and records checks against the Xiaomi vendor interfaces. The phone still needs a completed build, an installation path and hardware tests.
+The [Redmi A5 EEA investigation](serenity/README.md) produced a 2.43 GB compressed ARM64 development image. It passed the vendor and kernel interface check and a storage rehearsal. [Two standalone memory configurations](serenity/allocator/README.md) passed on the phone. The system itself remains uninstalled. Driver behavior, strict security policy checks, recovery and boot trust remain unresolved.
 
 ## Check out the two components
 

@@ -6,6 +6,7 @@
   "build": "A15.0.5.0.VGWEUXM",
   "ota_metadata_sha256": "833397e0e7fd5fe0297da81ece6287f03b974b755909c218aea83d7e1633034b",
   "vendor_sdk": 33,
+  "first_api_level": 35,
   "vndk": 33,
   "sepolicy": "33.0",
   "fcm": 7,

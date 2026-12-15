@@ -23,7 +23,8 @@ DATA = MANIFEST / "serenity"
 PROFILE = json.loads((DATA / "eea.json").read_text())
 BUILD_REV = "34ce5fabd674dbc3d9523ce8cd506df76ee23750"
 FILES = ("target/product/aosp_arm64.mk", "target/product/generic/Android.bp",
-         "target/product/gsi/Android.bp")
+         "target/product/gsi/Android.bp", "target/board/generic_arm64/BoardConfig.mk")
+EEA_MATRIX = "target/board/generic_arm64/private_os_eea.xml"
 WEBVIEW = "product/app/TrichromeWebViewDualArch/TrichromeWebViewDualArch.apk"
 
 
@@ -34,6 +35,7 @@ def expected_device():
         "ro.product.vendor.name": PROFILE["product"],
         "ro.vendor.build.version.incremental": PROFILE["build"],
         "ro.vendor.build.version.sdk": str(PROFILE["vendor_sdk"]),
+        "ro.product.first_api_level": str(PROFILE["first_api_level"]),
         "ro.vndk.version": str(PROFILE["vndk"]),
         "ro.vendor.product.cpu.abilist": ",".join(PROFILE["abis"]),
         "ro.treble.enabled": "true",
@@ -174,6 +176,10 @@ def check_webview(stream):
 def check_files(read):
     if b"ro.product.system.brand=PrivateOS" not in read("/system/build.prop").splitlines():
         raise ValueError("Missing Private OS system identity")
+    first_api = [p for p in read("/system/product/etc/build.prop").splitlines()
+                 if p.startswith(b"ro.product.first_api_level=")]
+    if first_api != [f"ro.product.first_api_level={PROFILE['first_api_level']}".encode()]:
+        raise ValueError("EEA product launch level is missing, changed or duplicated")
     for folder, elf_class in (("lib", 1), ("lib64", 2)):
         check_runtime(read(f"/system/{folder}/libandroid_runtime.so"), elf_class)
     for name in (
@@ -186,6 +192,7 @@ def check_files(read):
         "product/app/Camera/Camera.apk",
         "product/app/Messaging/Messaging.apk",
         "product/etc/apns-conf.xml",
+        "product/etc/vintf/compatibility_matrix.xml",
         "product/media/bootanimation.zip",
         f"etc/selinux/mapping/{PROFILE['sepolicy']}.cil",
         f"etc/vintf/compatibility_matrix.{PROFILE['fcm']}.xml",
@@ -245,29 +252,40 @@ def check_source(root):
 @contextmanager
 def patched(project):
     patch = DATA / "arm64.patch"
+    matrix = project / EEA_MATRIX
+    content = (DATA / "eea-matrix.xml").read_bytes()
+    created = False
     changed = git(project, "apply", "--numstat", str(patch))
     if [line.split("\t")[-1] for line in changed.splitlines()] != list(FILES):
         raise ValueError("Unexpected ARM64 patch paths")
     git(project, "apply", "--check", str(patch))
     git(project, "apply", str(patch))
     try:
+        with matrix.open("xb") as output:
+            created = True
+            output.write(content)
         yield
     finally:
         # Never reset the tree. Reverse just our changes or fail on conflicts.
         git(project, "apply", "--reverse", "--check", str(patch))
         git(project, "apply", "--reverse", str(patch))
+        if created:
+            if matrix.is_symlink() or matrix.read_bytes() != content:
+                raise ValueError("Retained changed EEA compatibility file for review")
+            matrix.unlink()
 
 
 def review(root):
     project = root / "build/make"
     git(project, "diff", "--check")
     subprocess.run(["make", "-f", DATA / "review.mk", "check"], cwd=root, check=True)
-    generic, gsi = [(project / f).read_text() for f in FILES[1:]]
+    generic, gsi = [(project / f).read_text() for f in FILES[1:3]]
     shared, specific = gsi.split("// system.img for gsi_{arch}")
     modules = set(re.findall(r'"([\w.-]+)"', generic + shared + specific.split("// system.img for aosp_{arch}")[1]))
     required = {"SetupWizard2", "PrivateOSControls", "etc_permissions_app.grapheneos.setupwizard",
                 "Camera", "Messaging", "TrichromeChrome", "TrichromeWebViewDualArch",
-                "bootanimation_zip", "com.android.vndk.v33", "apns-full-conf.xml"}
+                "bootanimation_zip", "com.android.vndk.v33", "apns-full-conf.xml",
+                "product_compatibility_matrix.xml"}
     packages = subprocess.check_output(
         ["make", "-s", "--no-print-directory", "-f", DATA / "review.mk", "packages"],
         cwd=root, text=True)

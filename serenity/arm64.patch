@@ -2,7 +2,7 @@ diff --git a/target/product/aosp_arm64.mk b/target/product/aosp_arm64.mk
 index d3b8eb0..c303be1 100644
 --- a/target/product/aosp_arm64.mk
 +++ b/target/product/aosp_arm64.mk
-@@ -75,6 +75,11 @@ endif
+@@ -75,6 +75,13 @@ endif
  PRODUCT_NAME := aosp_arm64
  PRODUCT_DEVICE := generic_arm64
 -PRODUCT_BRAND := Android
@@ -14,6 +14,8 @@ index d3b8eb0..c303be1 100644
 +PRODUCT_SYSTEM_MODEL := $(PRODUCT_MODEL)
 +PRODUCT_PACKAGES += TrichromeWebViewDualArch
 +PRODUCT_COPY_FILES += device/sample/etc/apns-full-conf.xml:$(TARGET_COPY_OUT_PRODUCT)/etc/apns-conf.xml
++# Preserve the original EEA product launch level over the older chipset default.
++PRODUCT_PRODUCT_PROPERTIES += ro.product.first_api_level=35
 
  PRODUCT_NO_BIONIC_PAGE_SIZE_MACRO := true
 diff --git a/target/product/generic/Android.bp b/target/product/generic/Android.bp
@@ -93,3 +95,13 @@ index 7f43d13..196a33b 100644
 +        "Messaging",
          "PhotoTable",
          "preinstalled-packages-platform-aosp-product.xml",
+diff --git a/target/board/generic_arm64/BoardConfig.mk b/target/board/generic_arm64/BoardConfig.mk
+--- a/target/board/generic_arm64/BoardConfig.mk
++++ b/target/board/generic_arm64/BoardConfig.mk
+@@ -65,3 +65,6 @@ include build/make/target/board/BoardConfigGsiCommon.mk
+ # TODO(b/36764215): remove this setting when the generic system image
+ # no longer has QCOM-specific directories under /.
+ BOARD_SEPOLICY_DIRS += build/make/target/board/generic_arm64/sepolicy
++
++# Only the reviewed Redmi A5 EEA extension interfaces belong in this matrix.
++DEVICE_PRODUCT_COMPATIBILITY_MATRIX_FILE += build/make/target/board/generic_arm64/private_os_eea.xml

@@ -1,0 +1,29 @@
+diff --git a/target/board/BoardConfigGsiCommon.mk b/target/board/BoardConfigGsiCommon.mk
+--- a/target/board/BoardConfigGsiCommon.mk
++++ b/target/board/BoardConfigGsiCommon.mk
+@@ -14,7 +14,7 @@
+ BOARD_USES_SYSTEM_OTHER_ODEX :=
+
+ # system.img is ext4/erofs and non-sparsed.
+-GSI_FILE_SYSTEM_TYPE ?= ext4
++GSI_FILE_SYSTEM_TYPE := erofs
+ BOARD_SYSTEMIMAGE_FILE_SYSTEM_TYPE := $(GSI_FILE_SYSTEM_TYPE)
+ TARGET_USERIMAGES_SPARSE_EXT_DISABLED := true
+ TARGET_USERIMAGES_SPARSE_EROFS_DISABLED := true
+diff --git a/target/product/gsi/Android.bp b/target/product/gsi/Android.bp
+--- a/target/product/gsi/Android.bp
++++ b/target/product/gsi/Android.bp
+@@ -169,7 +169,12 @@
+             deps: ["android.hidl.memory@1.0-impl"],
+         },
+     },
+-    type: "ext4",
++    type: "erofs",
++    erofs: {
++        compressor: "lz4hc,9",
++        sparse: false,
++        block_size: 4096,
++    },
+ }
+
+ // system.img for gsi_{arch} targets

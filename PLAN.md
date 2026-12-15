@@ -2,7 +2,7 @@
 
 **Goal** — boot directly into our own privacy-focused system on a Redmi A5 (25028RN03Y, serenity), with touch controls and a recovery path. Private OS uses the open-source Android foundation in GrapheneOS. A finished port would replace Xiaomi's Android distribution. It would still depend on device-specific firmware.
 
-**Current decision** — keep the existing system bootable. There is no Private OS image for this model. A successful test of an app or an emulator cannot qualify the phone for installation.
+**Current decision** — keep the existing system bootable. The experimental ARM64 image is not ready for installation. A successful test of an app or an emulator cannot qualify the phone for installation.
 
 ## 1. Prepare the source
 
@@ -29,7 +29,10 @@ Android Emulator 37.2.1 booted the packaged Android 17 image in 45.178 seconds a
 - [x] Review the exact EEA OTA metadata and record the [vendor and partition constraints](serenity/README.md). Compare declared interfaces with the pinned framework sources.
 - [x] Prepare the ARM64 system-only experiment. Test the build definitions against the pinned source and the image checker against synthetic ext4 fixtures.
 - [x] Recheck the live EEA hardware profile, compare the kernel configuration and verify the original update signatures. See [live results](serenity/README.md#live-checks-on-stock-firmware).
-- [ ] Compile the ARM64 system image, measure its size and run a full VINTF check against the stock vendor, ODM and kernel. Establish whether reusing the existing hardware stack is viable.
+- [x] Build and measure the ARM64 system. Recheck the compressed image against the stock vendor, ODM and kernel using Android's VINTF tooling. See [ARM64 results](serenity/README.md#arm64-development-results).
+- [x] Recreate the stock storage map and test allocation in memory. Exercise the filesystem and selected ARM programs on two virtual Android kernels.
+- [x] Compare the memory requirements with the real kernel. Test the [standalone memory change](serenity/allocator/README.md) on the Redmi.
+- [ ] Resolve strict security policy conflicts and validate the telephony and audio extensions. Evaluate allocator integration separately under low memory, concurrency and locked-page use. Recheck update space and bootability before treating this as a viable hardware port.
 - [ ] Confirm an authorized installation path for the exact regional variant. The OEM unlocking preference alone does not establish an unlocked bootloader.
 - [ ] Obtain matching kernel source and configuration, board files, device drivers, firmware and redistribution rights. Identify what can receive future security fixes.
 - [ ] Implement the product definition, partition layout, hardware interfaces, boot image and SELinux policy. Validate the vendor interface and boot chain on test hardware. A native Redmi board target remains outstanding.

@@ -152,6 +152,8 @@ class RedmiChecks(unittest.TestCase):
 
     def test_image_files(self):
         def read(path):
+            if path == "/system/product/etc/build.prop":
+                return b"ro.product.first_api_level=35\n"
             if path.endswith("build.prop"):
                 return b"ro.product.system.brand=PrivateOS\n"
             if path.endswith("libandroid_runtime.so"):
@@ -161,13 +163,18 @@ class RedmiChecks(unittest.TestCase):
             return b"present"
 
         serenity.check_files(read)
+        for level in (b"", b"ro.product.first_api_level=33",
+                      b"ro.product.first_api_level=35\nro.product.first_api_level=35"):
+            with self.subTest(level=level), self.assertRaisesRegex(ValueError, "launch level"):
+                serenity.check_files(lambda p: level if p.endswith("/product/etc/build.prop") else read(p))
         for base in ("/system/system_ext", "/system"):
             for suffix in (".apex", ".capex", "/apex_manifest.pb"):
                 permitted = base + "/apex/com.android.vndk.v33" + suffix
                 with self.subTest(valid=permitted):
                     serenity.check_files(lambda p: read(p) if "vndk" not in p or p == permitted else b"")
         for missing in ("PrivateOSControls", "SetupWizard2", "TrichromeWebViewDualArch", "33.0.cil",
-                        "compatibility_matrix.7.xml", "apns-conf.xml", "bootanimation.zip", "com.android.vndk.v33"):
+                        "compatibility_matrix.7.xml", "product/etc/vintf/compatibility_matrix.xml",
+                        "apns-conf.xml", "bootanimation.zip", "com.android.vndk.v33"):
             with self.subTest(missing=missing), self.assertRaises(ValueError):
                 serenity.check_files(lambda p: b"" if missing in p else read(p))
         with self.assertRaises(ValueError):
@@ -175,6 +182,25 @@ class RedmiChecks(unittest.TestCase):
 
 
 class InterfaceChecks(unittest.TestCase):
+    def test_eea_matrix_has_only_reviewed_vendor_extensions(self):
+        root = ET.parse(serenity.DATA / "eea-matrix.xml").getroot()
+        self.assertEqual(root.get("type"), "framework")
+        self.assertIsNone(root.get("level"))
+        self.assertEqual(len(root.findall("hal")), 24)
+        self.assertFalse(root.findall(".//regex-instance"))
+        rows = set()
+        for hal in root.findall("hal"):
+            name = hal.findtext("name")
+            self.assertTrue(name.startswith(("vendor.sprd.", "vendor.unisoc.", "vendor.xiaomi.")))
+            for version, interface, instance in self.scan.declarations(hal):
+                self.assertRegex(version, r"^\d+(?:\.\d+)?$")
+                row = (hal.get("format"), name, version, interface, instance)
+                self.assertNotIn(row, rows)
+                rows.add(row)
+        self.assertEqual(len(rows), 33)
+        for n in (1, 2):
+            self.assertIn(("aidl", "vendor.unisoc.hardware.radio.sim", "1", "IExtRadioSim", f"slot{n}"), rows)
+
     @classmethod
     def setUpClass(cls):
         path = serenity.DATA / "interfaces.py"
@@ -210,7 +236,10 @@ class SourceChecks(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "simulated"):
             with serenity.patched(project):
                 serenity.review(root)
+                self.assertEqual((project / serenity.EEA_MATRIX).read_bytes(),
+                                 (serenity.DATA / "eea-matrix.xml").read_bytes())
                 raise RuntimeError("simulated interruption")
+        self.assertFalse((project / serenity.EEA_MATRIX).exists())
         self.assertEqual(serenity.git(project, "status", "--porcelain"), "")
 
     def test_rejects_unreviewed_revision(self):
