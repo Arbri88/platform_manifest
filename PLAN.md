@@ -26,9 +26,12 @@ Android Emulator 37.2.1 booted the packaged Android 17 image in 45.178 seconds a
 
 ## 3. Establish device support in parallel
 
+- [x] Review the exact EEA OTA metadata and record the [vendor and partition constraints](serenity/README.md). Compare declared interfaces with the pinned framework sources.
+- [x] Prepare the ARM64 system-only experiment. Test the build definitions against the pinned source and the image checker against synthetic ext4 fixtures.
+- [ ] Compile the ARM64 system image, measure its size and run a full VINTF check against the stock vendor, ODM and kernel. Establish whether reusing the existing hardware stack is viable.
 - [ ] Confirm an authorized installation path for the exact regional variant. The OEM unlocking preference alone does not establish an unlocked bootloader.
 - [ ] Obtain matching kernel source and configuration, board files, device drivers, firmware and redistribution rights. Identify what can receive future security fixes.
-- [ ] Implement the product definition, partition layout, hardware interfaces, boot image and SELinux policy. Validate the vendor interface and boot chain on test hardware. The fork has no Redmi build target today.
+- [ ] Implement the product definition, partition layout, hardware interfaces, boot image and SELinux policy. Validate the vendor interface and boot chain on test hardware. A native Redmi board target remains outstanding.
 - [ ] Verify a matching stock recovery package and a tested recovery procedure before replacing anything. Confirm whether the device can validate custom signing keys and support verified boot with them. Never relock on an unverified build.
 
 ## 4. Qualify a release

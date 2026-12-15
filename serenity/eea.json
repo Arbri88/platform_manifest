@@ -1,0 +1,30 @@
+{
+  "variant": "Redmi A5 EEA",
+  "model": "25028RN03Y",
+  "device": "serenity",
+  "product": "serenity_eea",
+  "build": "A15.0.5.0.VGWEUXM",
+  "ota_metadata_sha256": "833397e0e7fd5fe0297da81ece6287f03b974b755909c218aea83d7e1633034b",
+  "vendor_sdk": 33,
+  "vndk": 33,
+  "sepolicy": "33.0",
+  "fcm": 7,
+  "abis": [
+    "arm64-v8a",
+    "armeabi-v7a",
+    "armeabi"
+  ],
+  "page_size": 4096,
+  "group_unisoc": {
+    "size": 5364514816,
+    "images": {
+      "odm": 315105280,
+      "product": 1232097280,
+      "system": 1367240704,
+      "system_dlkm": 348160,
+      "system_ext": 187609088,
+      "vendor": 966205440,
+      "vendor_dlkm": 12156928
+    }
+  }
+}

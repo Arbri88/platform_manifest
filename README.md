@@ -8,6 +8,8 @@ The fork customizes the [startup artwork](https://github.com/Arbri88/branding/tr
 
 The x86-64 development image booted in Android Emulator. A fresh virtual device created from the packaged image completed offline setup, reached the launcher and reopened Privacy controls after a reboot. See the [emulator results](PLAN.md#2-boot-the-system-in-an-emulator). Physical hardware remains untested.
 
+The [Redmi A5 EEA investigation](serenity/README.md) adds a separate ARM64 system build configuration and records checks against the Xiaomi vendor interfaces. The phone still needs a completed build, an installation path and hardware tests.
+
 ## Check out the two components
 
 Run in a new directory with a current [Android Repo](https://gerrit.googlesource.com/git-repo/) installation.
