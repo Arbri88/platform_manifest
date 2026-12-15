@@ -3,13 +3,17 @@
 
 import argparse
 from contextlib import contextmanager
+import io
 import json
 import os
 from pathlib import Path
 import re
 import shutil
+import struct
 import subprocess
+import tempfile
 import xml.etree.ElementTree as ET
+import zipfile
 
 from emulator import check_build_host, check_components, git
 
@@ -20,6 +24,7 @@ PROFILE = json.loads((DATA / "eea.json").read_text())
 BUILD_REV = "34ce5fabd674dbc3d9523ce8cd506df76ee23750"
 FILES = ("target/product/aosp_arm64.mk", "target/product/generic/Android.bp",
          "target/product/gsi/Android.bp")
+WEBVIEW = "product/app/TrichromeWebViewDualArch/TrichromeWebViewDualArch.apk"
 
 
 def expected_device():
@@ -60,22 +65,99 @@ def system_limit():
     return group["size"] - sum(n for k, n in group["images"].items() if k != "system")
 
 
+def size_status(size):
+    stock = PROFILE["group_unisoc"]["images"]["system"]
+    if size <= 0:
+        raise ValueError("Empty image")
+    if size > system_limit():
+        raise ValueError(f"Image exceeds the theoretical group ceiling of {system_limit()} bytes")
+    if size > stock:
+        return (f"Image is too large for the current system partition by {size - stock} bytes. "
+                "Reallocation has not been validated.")
+    return f"Image is within the current system allocation of {stock} bytes."
+
+
 def check_container(image):
-    if not image.is_file() or image.stat().st_size > system_limit():
-        raise ValueError(f"Missing file or size exceeds the {system_limit()} byte group ceiling")
+    if not image.is_file():
+        raise ValueError(f"Missing image {image}")
+    size = image.stat().st_size
+    status = size_status(size)
     with image.open("rb") as stream:
         if stream.read(4) in (b"PK\x03\x04", b"\x3a\xff\x26\xed"):
             raise ValueError("Archives and sparse images are unsupported. Use the raw ext4 build.")
         stream.seek(1080)
-        if stream.read(2) != b"\x53\xef":
+        if size < 2048 or size % 1024 or stream.read(2) != b"\x53\xef":
             raise ValueError("Expected a raw ext4 system image")
+    return status
 
 
 def check_runtime(data, elf_class):
-    machine = {1: 40, 2: 183}[elf_class]  # EM_ARM / EM_AARCH64
-    if (data[:6] != b"\x7fELF" + bytes([elf_class, 1])
-            or int.from_bytes(data[18:20], "little") != machine):
-        raise ValueError("Missing or incorrect ARM runtime")
+    check_elf(io.BytesIO(data), len(data), elf_class)
+
+
+def check_elf(stream, size, elf_class):
+    """Check the shared-object header and segment bounds without loading the whole library."""
+    wide = elf_class == 2
+    header = struct.Struct("<16sHHIQQQIHHHHHH" if wide else "<16sHHIIIIIHHHHHH")
+    program = struct.Struct("<IIQQQQQQ" if wide else "<IIIIIIII")
+    raw = stream.read(header.size)
+    if len(raw) != header.size:
+        raise ValueError("Truncated ELF header")
+    ident, kind, machine, version, _, offset, _, _, ehsize, phsize, count, *_ = header.unpack(raw)
+    if (ident[:7] != b"\x7fELF" + bytes([elf_class, 1, 1]) or kind != 3 or version != 1
+            or machine != (183 if wide else 40)):  # ET_DYN and EM_AARCH64 / EM_ARM
+        raise ValueError("Expected a little-endian ARM shared library of the correct ABI")
+    if (ehsize != header.size or phsize != program.size or not count
+            or offset < header.size or offset + count * phsize > size):
+        raise ValueError("Invalid ELF program header table")
+
+    # Read forward so a stored ZIP member's CRC also covers any gap before the table.
+    gap = offset - header.size
+    while gap:
+        chunk = stream.read(min(gap, 65536))
+        if not chunk:
+            raise ValueError("Truncated ELF program header table")
+        gap -= len(chunk)
+    executable = dynamic = False
+    for _ in range(count):
+        raw = stream.read(phsize)
+        if len(raw) != phsize:
+            raise ValueError("Truncated ELF program header")
+        if wide:
+            tag, flags, start, _, _, length, memory, _ = program.unpack(raw)
+        else:
+            tag, start, _, _, length, memory, flags, _ = program.unpack(raw)
+        if length and start + length > size:
+            raise ValueError("ELF segment extends beyond the file")
+        if tag == 1:  # PT_LOAD
+            if length > memory:
+                raise ValueError("Invalid ELF load segment")
+            if flags & 1 and length:
+                executable = True
+        if tag == 2 and length:  # PT_DYNAMIC
+            dynamic = True
+    if not executable or not dynamic:
+        raise ValueError("ELF lacks executable code or a dynamic segment")
+
+
+def check_webview(stream):
+    """Check both native libraries in the pinned, preprocessed Vanadium APK."""
+    try:
+        with zipfile.ZipFile(stream) as apk:
+            for abi, elf_class in (("armeabi-v7a", 1), ("arm64-v8a", 2)):
+                path = f"lib/{abi}/libwebviewchromium.so"
+                if apk.namelist().count(path) != 1:
+                    raise ValueError(f"Expected exactly one WebView library at {path}")
+                entry = apk.getinfo(path)
+                if entry.compress_type != zipfile.ZIP_STORED or entry.flag_bits & 1:
+                    raise ValueError(f"Expected a stored, unencrypted WebView library at {path}")
+                with apk.open(entry) as library:
+                    check_elf(library, entry.file_size, elf_class)
+                    # Reading through EOF also checks the ZIP entry CRC.
+                    while library.read(1024 * 1024):
+                        pass
+    except zipfile.BadZipFile as exc:
+        raise ValueError(f"Invalid WebView APK or library checksum: {exc}") from exc
 
 
 def check_files(read):
@@ -88,7 +170,7 @@ def check_files(read):
         "system_ext/app/PrivateOSControls/PrivateOSControls.apk",
         "system_ext/etc/permissions/app.grapheneos.setupwizard.xml",
         "system_ext/etc/init/config/skip_mount.cfg",
-        "product/app/TrichromeWebViewDualArch/TrichromeWebViewDualArch.apk",
+        WEBVIEW,
         "product/app/TrichromeChrome/TrichromeChrome.apk",
         "product/app/Camera/Camera.apk",
         "product/app/Messaging/Messaging.apk",
@@ -109,7 +191,8 @@ def check_files(read):
 
 
 def inspect_image(image):
-    check_container(image)
+    status = check_container(image)
+    print(f"Image size {image.stat().st_size} bytes. {status}", flush=True)
     tool = shutil.which("debugfs")
     if not tool:
         raise ValueError("Install e2fsprogs on the build host to inspect the ext4 image")
@@ -127,9 +210,12 @@ def inspect_image(image):
         return re.search(rb"\bSize:\s+[1-9]\d*\b", result.stdout)
 
     check_files(read)
-    print(f"ARM header and file presence checks passed. Size {image.stat().st_size} bytes.")
-    if image.stat().st_size > PROFILE["group_unisoc"]["images"]["system"]:
-        print("Larger than stock system. No change in partition allocation has been validated.")
+    # Keep the large APK off the Python heap. debugfs runs read-only.
+    with tempfile.TemporaryFile() as apk:
+        subprocess.run([tool, "-R", "cat /system/" + WEBVIEW, image.resolve()],
+                       stdout=apk, stderr=subprocess.PIPE, check=True)
+        check_webview(apk)
+    print("Both ARM runtimes, WebView native libraries and required file checks passed.")
 
 
 def check_source(root):

@@ -12,9 +12,9 @@ The [device profile](eea.json) targets the Redmi A5 **25028RN03Y**, product `ser
 | Vendor baseline | Android 15 system, vendor SDK 33, VNDK 33, SELinux 33.0 and framework compatibility level 7 | Check for those compatibility files in the resulting image |
 | System filesystem | Stock vendor mount table lists EROFS and ext4 for system | Start with the default raw ext4 GSI. The mount table does not establish signature acceptance |
 | Storage | The seven stock images total 4,080,762,880 bytes in a 5,364,514,816-byte dynamic group | System is 1,367,240,704 bytes. Holding the other images fixed leaves an upper bound of 2,650,992,640 bytes for system |
-| Updates | The OTA uses A/B snapshots | Alignment, live allocation and update space still need measurement |
+| Updates | The OTA uses A/B snapshots | The active slot was A with no update pending. Check future update space separately |
 
-The 4 KiB page size came from an earlier device check. The OTA image sizes describe that release. They do not describe free user storage or guarantee enough space on a live phone. The build does not resize, erase or flash anything.
+A USB inspection on this EEA release confirmed 4 KiB pages, the seven image allocations and the group size. The free space in the group is 1,283,751,936 bytes. This is separate from free user storage. The physical alignment is 1 MiB. The build does not resize, erase or flash anything.
 
 ## What changed
 
@@ -34,7 +34,7 @@ SERENITY_SOURCE="$PWD" python3 -B -m unittest discover -s .repo/manifests -p tes
 
 With one authorized USB phone, `python3 -B .repo/manifests/serenity.py --usb` reads selected vendor properties, page size and boot state. It prints no serial number. USB debugging does not grant installation permission.
 
-Use the [upstream build dependencies](https://grapheneos.org/build#build-dependencies), a full checkout on x86-64 Linux and e2fsprogs. The following command requests `aosp_arm64-cur-userdebug` with `OFFICIAL_BUILD` unset and a separate output directory. It builds `systemimage` and the host `checkvintf` tool. It then uses read-only debugfs to check the image structure, ARM headers, setup apps and compatibility files.
+Use the [upstream build dependencies](https://grapheneos.org/build#build-dependencies), a full checkout on x86-64 Linux and e2fsprogs. The following command requests `aosp_arm64-cur-userdebug` with `OFFICIAL_BUILD` unset and a separate output directory. It builds `systemimage` and the host `checkvintf` tool. It then uses read-only debugfs to check the image structure, setup apps and compatibility files. It checks the ARM32 and ARM64 shared library headers and load segments, including the two native libraries in the dual-architecture WebView APK. Allow about 300 MiB of temporary disk space for that APK. An image above the group ceiling fails. Within that ceiling the helper reports separately whether it fits the current system partition. Exit zero alone cannot confirm fit.
 
 ```sh
 repo sync -c --no-tags
@@ -45,7 +45,7 @@ To inspect an existing local result use `python3 -B .repo/manifests/serenity.py 
 
 ## Evidence from the EEA update
 
-The reference was [Xiaomi's EEA update ZIP](https://cdnorg.d.miui.com/A15.0.5.0.VGWEUXM/miui_SERENITYEEAGlobal_A15.0.5.0.VGWEUXM_1e0e0e7fb7_15.0.zip). Selected HTTP byte ranges supplied the OTA manifest and the vendor and ODM metadata. The SHA-256 of the 121,573-byte payload metadata matched the value inside the ZIP. Each used data operation matched its manifest hash before decompression. The full ZIP, package signature and complete partitions were not verified. This is unsuitable as a recovery backup. No proprietary firmware is in this repository.
+The reference was [Xiaomi's EEA update ZIP](https://cdnorg.d.miui.com/A15.0.5.0.VGWEUXM/miui_SERENITYEEAGlobal_A15.0.5.0.VGWEUXM_1e0e0e7fb7_15.0.zip). Selected HTTP byte ranges supplied the OTA manifest and the vendor and ODM metadata. The SHA-256 of the 121,573-byte payload metadata matched the value inside the ZIP. Each used data operation matched its manifest hash before decompression. A separate full download matched SHA-256 `6c6615f27b9b432308260dc0233087f1d5203398122635977ca6a3d22b458c73`. The ZIP signature, payload signature and metadata signature verified against the public update certificate read from the stock phone. This does not establish that a recovery procedure works or that a downgrade is supported. No proprietary firmware is in this repository.
 
 For a repeatable comparison, supply a local directory containing the extracted `vendor/etc/vintf` and `odm/etc/vintf` directories and a checkout of the pinned sources.
 
@@ -61,6 +61,13 @@ The inventory processed 39 device manifest files and one vendor compatibility ma
 - The vendor matrix names six framework services. All six names and instances appear in the selected source XMLs. Five versions match exactly. The service manager requests 1.0 and the source declares 1.2.
 
 These counts measure declarations only. The script handles this firmware's full-removal overrides and is not a replacement for Android's VINTF tooling.
+
+## Live checks on stock firmware
+
+- The 40 vendor and ODM XML files and the mount table matched the update byte for byte. The stock root mount used EROFS. Its kernel also had ext4 support.
+- Kernel 5.15.149 satisfied all 267 base and 19 applicable conditional settings in the [level 7 kernel configuration](https://android.googlesource.com/kernel/configs/+/0fa04baabcdbb9583a8441936679932a81b325de/t/android-5.15/). The results cover this firmware only.
+- The stock phone reported its 2.0 thermal service connected and five sensors. The older 1.0 declaration also lacked a direct entry in the stock level 7 matrix. Temperature controls in Private OS still require hardware tests.
+- Verified Boot reported green and the bootloader reported locked while the Android OEM unlocking preference was on. No private signing key or device identifier is stored here.
 
 ## What still blocks installation
 

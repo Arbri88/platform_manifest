@@ -28,6 +28,7 @@ Android Emulator 37.2.1 booted the packaged Android 17 image in 45.178 seconds a
 
 - [x] Review the exact EEA OTA metadata and record the [vendor and partition constraints](serenity/README.md). Compare declared interfaces with the pinned framework sources.
 - [x] Prepare the ARM64 system-only experiment. Test the build definitions against the pinned source and the image checker against synthetic ext4 fixtures.
+- [x] Recheck the live EEA hardware profile, compare the kernel configuration and verify the original update signatures. See [live results](serenity/README.md#live-checks-on-stock-firmware).
 - [ ] Compile the ARM64 system image, measure its size and run a full VINTF check against the stock vendor, ODM and kernel. Establish whether reusing the existing hardware stack is viable.
 - [ ] Confirm an authorized installation path for the exact regional variant. The OEM unlocking preference alone does not establish an unlocked bootloader.
 - [ ] Obtain matching kernel source and configuration, board files, device drivers, firmware and redistribution rights. Identify what can receive future security fixes.

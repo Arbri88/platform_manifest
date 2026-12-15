@@ -1,12 +1,44 @@
 import importlib.util
+import io
 import os
+import struct
 import xml.etree.ElementTree as ET
 from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
+import zipfile
 
 import serenity
+
+
+def arm_library(bits):
+    """Small ELF test input with one file-backed executable PT_LOAD and a dynamic segment."""
+    wide = bits == 2
+    header = struct.Struct("<16sHHIQQQIHHHHHH" if wide else "<16sHHIIIIIHHHHHH")
+    segment = struct.Struct("<IIQQQQQQ" if wide else "<IIIIIIII")
+    ident = b"\x7fELF" + bytes([bits, 1, 1])
+    offset = header.size + 2 * segment.size
+    size = offset + 16
+    elf = header.pack(ident, 3, 183 if wide else 40, 1, 0, header.size, 0, 0,
+                      header.size, segment.size, 2, 0, 0, 0)
+    if wide:
+        elf += segment.pack(1, 5, 0, 0, 0, size, size, 4096)
+        elf += segment.pack(2, 4, offset, offset, offset, 16, 16, 8)
+    else:
+        elf += segment.pack(1, 0, 0, 0, size, size, 5, 4096)
+        elf += segment.pack(2, offset, offset, offset, 16, 16, 4, 8)
+    return elf + bytes(16)
+
+
+def webview_apk(libs):
+    stream = io.BytesIO()
+    with zipfile.ZipFile(stream, "w") as apk:
+        apk.writestr("AndroidManifest.xml", b"fixture")
+        for abi, data in libs.items():
+            apk.writestr(f"lib/{abi}/libwebviewchromium.so", data)
+    stream.seek(0)
+    return stream
 
 
 class RedmiChecks(unittest.TestCase):
@@ -21,6 +53,15 @@ class RedmiChecks(unittest.TestCase):
         for name in values:
             with self.subTest(name=name), self.assertRaises(ValueError):
                 serenity.check_device({**values, name: "different"})
+
+    def test_size_boundaries(self):
+        stock = serenity.PROFILE["group_unisoc"]["images"]["system"]
+        limit = serenity.system_limit()
+        self.assertIn("within the current", serenity.size_status(stock))
+        for size in (stock + 1, limit):
+            self.assertIn("too large for the current", serenity.size_status(size))
+        with self.assertRaisesRegex(ValueError, "exceeds"):
+            serenity.size_status(limit + 1)
 
     def test_wrong_or_sparse_image(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -37,22 +78,46 @@ class RedmiChecks(unittest.TestCase):
                 serenity.check_container(path)
 
     def test_arm_elf(self):
-        for bits, machine in ((1, 40), (2, 183)):
-            elf = bytearray(20)
-            elf[:6] = b"\x7fELF" + bytes([bits, 1])
-            elf[18] = machine
+        for bits in (1, 2):
+            elf = arm_library(bits)
             serenity.check_runtime(elf, bits)
-            elf[18] = 62  # x86-64
-            with self.assertRaises(ValueError):
-                serenity.check_runtime(elf, bits)
+            header = 52 if bits == 1 else 64
+            for length in (19, 20, header - 1, header + 7, len(elf) - 1):
+                with self.subTest(bits=bits, length=length), self.assertRaises(ValueError):
+                    serenity.check_runtime(elf[:length], bits)
+            # Wrong class, byte order, versions, ET_REL, x86, program table bounds,
+            # header sizes, count, missing PT_LOAD, or non-executable segment.
+            for index, value in ((4, 3 - bits), (5, 2), (6, 0), (16, 1), (18, 62), (20, 0),
+                                 (28 if bits == 1 else 32, 255), (header - 12, 0),
+                                 (header - 10, 1), (header - 8, 0), (header, 0),
+                                 (header + (24 if bits == 1 else 4), 4)):
+                with self.subTest(bits=bits, index=index), self.assertRaises(ValueError):
+                    broken = bytearray(elf)
+                    broken[index] = value
+                    serenity.check_runtime(broken, bits)
+
+    def test_webview_has_two_different_arm_libraries(self):
+        libs = {"armeabi-v7a": arm_library(1), "arm64-v8a": arm_library(2)}
+        serenity.check_webview(webview_apk(libs))
+        for abi in libs:
+            with self.subTest(missing=abi), self.assertRaises(ValueError):
+                serenity.check_webview(webview_apk({a: data for a, data in libs.items() if a != abi}))
+            with self.subTest(swapped=abi), self.assertRaises(ValueError):
+                other = next(data for a, data in libs.items() if a != abi)
+                serenity.check_webview(webview_apk({**libs, abi: other}))
+        with self.assertRaises(ValueError):
+            serenity.check_webview(io.BytesIO(b"corrupt ZIP"))
+        damaged = bytearray(webview_apk(libs).getvalue())
+        damaged[damaged.index(libs["arm64-v8a"]) + len(libs["arm64-v8a"]) - 1] ^= 1
+        with self.assertRaises(ValueError):
+            serenity.check_webview(io.BytesIO(damaged))
 
     def test_image_files(self):
         def read(path):
             if path.endswith("build.prop"):
                 return b"ro.product.system.brand=PrivateOS\n"
             if path.endswith("libandroid_runtime.so"):
-                wide = "/lib64/" in path
-                return b"\x7fELF" + bytes([2 if wide else 1, 1]) + bytes(12) + bytes([183 if wide else 40, 0])
+                return arm_library(2 if "/lib64/" in path else 1)
             if "Provision/" in path or "SdkSetup/" in path:
                 return b""
             return b"present"
