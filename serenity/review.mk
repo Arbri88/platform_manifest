@@ -2,6 +2,7 @@
 # This intentionally does not simulate the full Android build system.
 TARGET_PRODUCT := aosp_arm64
 TARGET_BUILD_VARIANT := userdebug
+TARGET_COPY_OUT_PRODUCT := system/product
 SRC_TARGET_DIR := build/make/target
 inherit-product = $(eval inherited += $(strip $(1)))
 include $(SRC_TARGET_DIR)/product/aosp_arm64.mk
@@ -20,6 +21,7 @@ check:
 	@test "$(PRODUCT_BRAND) $(PRODUCT_SYSTEM_BRAND)" = "PrivateOS PrivateOS"
 	@test "$(PRODUCT_SYSTEM_MODEL)" = "Private OS ARM64 development"
 	@test "$(filter TrichromeWebViewDualArch,$(PRODUCT_PACKAGES))" = "TrichromeWebViewDualArch"
+	@test "$(filter device/sample/etc/apns-full-conf.xml:system/product/etc/apns-conf.xml,$(PRODUCT_COPY_FILES))" = "device/sample/etc/apns-full-conf.xml:system/product/etc/apns-conf.xml"
 	@echo "Product and board variables passed (partial GNU Make evaluation)"
 
 # Collect the app lists from the same Make checkout for comparison with Soong.

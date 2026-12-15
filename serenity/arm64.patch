@@ -2,7 +2,7 @@ diff --git a/target/product/aosp_arm64.mk b/target/product/aosp_arm64.mk
 index d3b8eb0..c303be1 100644
 --- a/target/product/aosp_arm64.mk
 +++ b/target/product/aosp_arm64.mk
-@@ -75,6 +75,10 @@ endif
+@@ -75,6 +75,11 @@ endif
  PRODUCT_NAME := aosp_arm64
  PRODUCT_DEVICE := generic_arm64
 -PRODUCT_BRAND := Android
@@ -13,6 +13,7 @@ index d3b8eb0..c303be1 100644
 +PRODUCT_SYSTEM_BRAND := $(PRODUCT_BRAND)
 +PRODUCT_SYSTEM_MODEL := $(PRODUCT_MODEL)
 +PRODUCT_PACKAGES += TrichromeWebViewDualArch
++PRODUCT_COPY_FILES += device/sample/etc/apns-full-conf.xml:$(TARGET_COPY_OUT_PRODUCT)/etc/apns-conf.xml
 
  PRODUCT_NO_BIONIC_PAGE_SIZE_MACRO := true
 diff --git a/target/product/generic/Android.bp b/target/product/generic/Android.bp

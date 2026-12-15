@@ -185,14 +185,17 @@ def check_files(read):
         "product/app/TrichromeChrome/TrichromeChrome.apk",
         "product/app/Camera/Camera.apk",
         "product/app/Messaging/Messaging.apk",
+        "product/etc/apns-conf.xml",
         "product/media/bootanimation.zip",
         f"etc/selinux/mapping/{PROFILE['sepolicy']}.cil",
         f"etc/vintf/compatibility_matrix.{PROFILE['fcm']}.xml",
     ):
         if not read("/system/" + name):
             raise ValueError("Missing system image file " + name)
-    vndk = f"/system/apex/com.android.vndk.v{PROFILE['vndk']}"
-    if not any(read(vndk + suffix) for suffix in (".apex", ".capex", "/apex_manifest.pb")):
+    # This GSI places the VNDK APEX in the embedded system_ext tree.
+    vndk = f"/apex/com.android.vndk.v{PROFILE['vndk']}"
+    if not any(read(base + vndk + suffix) for base in ("/system/system_ext", "/system")
+               for suffix in (".apex", ".capex", "/apex_manifest.pb")):
         raise ValueError("Missing the vendor's VNDK runtime")
     for name in ("SdkSetup", "Provision"):
         for partition in ("/system", "/system/system_ext", "/system/product"):
@@ -264,7 +267,7 @@ def review(root):
     modules = set(re.findall(r'"([\w.-]+)"', generic + shared + specific.split("// system.img for aosp_{arch}")[1]))
     required = {"SetupWizard2", "PrivateOSControls", "etc_permissions_app.grapheneos.setupwizard",
                 "Camera", "Messaging", "TrichromeChrome", "TrichromeWebViewDualArch",
-                "bootanimation_zip", "com.android.vndk.v33"}
+                "bootanimation_zip", "com.android.vndk.v33", "apns-full-conf.xml"}
     packages = subprocess.check_output(
         ["make", "-s", "--no-print-directory", "-f", DATA / "review.mk", "packages"],
         cwd=root, text=True)

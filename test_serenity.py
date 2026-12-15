@@ -161,8 +161,13 @@ class RedmiChecks(unittest.TestCase):
             return b"present"
 
         serenity.check_files(read)
+        for base in ("/system/system_ext", "/system"):
+            for suffix in (".apex", ".capex", "/apex_manifest.pb"):
+                permitted = base + "/apex/com.android.vndk.v33" + suffix
+                with self.subTest(valid=permitted):
+                    serenity.check_files(lambda p: read(p) if "vndk" not in p or p == permitted else b"")
         for missing in ("PrivateOSControls", "SetupWizard2", "TrichromeWebViewDualArch", "33.0.cil",
-                        "compatibility_matrix.7.xml", "bootanimation.zip", "com.android.vndk.v33"):
+                        "compatibility_matrix.7.xml", "apns-conf.xml", "bootanimation.zip", "com.android.vndk.v33"):
             with self.subTest(missing=missing), self.assertRaises(ValueError):
                 serenity.check_files(lambda p: b"" if missing in p else read(p))
         with self.assertRaises(ValueError):
