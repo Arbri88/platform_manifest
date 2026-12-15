@@ -31,17 +31,41 @@ def arm_library(bits):
     return elf + bytes(16)
 
 
-def webview_apk(libs):
+def webview_apk(libs, *, aligned=True):
     stream = io.BytesIO()
     with zipfile.ZipFile(stream, "w") as apk:
         apk.writestr("AndroidManifest.xml", b"fixture")
         for abi, data in libs.items():
-            apk.writestr(f"lib/{abi}/libwebviewchromium.so", data)
+            entry = zipfile.ZipInfo(f"lib/{abi}/libwebviewchromium.so")
+            if aligned:
+                # Android can load a stored library straight from a page-aligned ZIP entry.
+                extra = -(stream.tell() + 30 + len(entry.filename) + 4) % 4096
+                entry.extra = struct.pack("<HH", 0xCAFE, extra) + bytes(extra)
+            apk.writestr(entry, data)
     stream.seek(0)
     return stream
 
 
 class RedmiChecks(unittest.TestCase):
+    def test_build_output_relative_and_host_tools(self):
+        root = Path("/checkout")
+        with patch.dict(os.environ, {"OUT_DIR": "/tmp/previous", "OUT_DIR_COMMON_BASE": "/tmp/common",
+                                     "OFFICIAL_BUILD": "true", "ALLOW_MISSING_DEPENDENCIES": "true",
+                                     "GSI_FILE_SYSTEM_TYPE": "erofs"}), \
+             patch("serenity.subprocess.run") as run, patch("serenity.inspect_image") as inspect:
+            serenity.build(root)
+        run.assert_called_once()
+        self.assertEqual(run.call_args.kwargs["cwd"], root)
+        env = run.call_args.kwargs["env"]
+        self.assertEqual(env["OUT_DIR"], "out/serenity")
+        for key in ("OUT_DIR_COMMON_BASE", "OFFICIAL_BUILD", "ALLOW_MISSING_DEPENDENCIES", "GSI_FILE_SYSTEM_TYPE"):
+            self.assertNotIn(key, env)
+        command = run.call_args.args[0][-1]
+        targets = next(line.strip().split()[1:] for line in command.splitlines() if line.strip().startswith("m "))
+        self.assertTrue({"systemimage", "checkvintf", "apexd_host", "deapexer",
+                         "debugfs", "fsck.erofs", "avbtool"}.issubset(targets))
+        inspect.assert_called_once_with(root / "out/serenity/target/product/generic_arm64/system.img")
+
     def test_stock_layout(self):
         self.assertEqual(serenity.system_limit(), 2650992640)
         self.assertEqual(serenity.system_limit() - serenity.PROFILE["group_unisoc"]["images"]["system"],
@@ -96,9 +120,23 @@ class RedmiChecks(unittest.TestCase):
                     broken[index] = value
                     serenity.check_runtime(broken, bits)
 
+    def test_arm_load_segments_must_match_the_phones_pages(self):
+        for bits, header, fmt, va, align in ((1, 52, "<I", 8, 28), (2, 64, "<Q", 16, 48)):
+            for offset, value in ((va, 1), (align, 0), (align, 1024), (align, 6144)):
+                with self.subTest(bits=bits, offset=offset, value=value):
+                    elf = bytearray(arm_library(bits))
+                    struct.pack_into(fmt, elf, header + offset, value)
+                    with self.assertRaisesRegex(ValueError, "alignment"):
+                        serenity.check_runtime(elf, bits)
+            elf = bytearray(arm_library(bits))
+            struct.pack_into(fmt, elf, header + align, 16384)
+            serenity.check_runtime(elf, bits)
+
     def test_webview_has_two_different_arm_libraries(self):
         libs = {"armeabi-v7a": arm_library(1), "arm64-v8a": arm_library(2)}
         serenity.check_webview(webview_apk(libs))
+        with self.assertRaisesRegex(ValueError, "alignment"):
+            serenity.check_webview(webview_apk(libs, aligned=False))
         for abi in libs:
             with self.subTest(missing=abi), self.assertRaises(ValueError):
                 serenity.check_webview(webview_apk({a: data for a, data in libs.items() if a != abi}))

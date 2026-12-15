@@ -34,7 +34,11 @@ SERENITY_SOURCE="$PWD" python3 -B -m unittest discover -s .repo/manifests -p tes
 
 With one authorized USB phone, `python3 -B .repo/manifests/serenity.py --usb` reads selected vendor properties, page size and boot state. It prints no serial number. USB debugging does not grant installation permission.
 
-Use the [upstream build dependencies](https://grapheneos.org/build#build-dependencies), a full checkout on x86-64 Linux and e2fsprogs. The following command requests `aosp_arm64-cur-userdebug` with `OFFICIAL_BUILD` unset and a separate output directory. It builds `systemimage` and the host `checkvintf` tool. It then uses read-only debugfs to check the image structure, setup apps and compatibility files. It checks the ARM32 and ARM64 shared library headers and load segments, including the two native libraries in the dual-architecture WebView APK. Allow about 300 MiB of temporary disk space for that APK. An image above the group ceiling fails. Within that ceiling the helper reports separately whether it fits the current system partition. Exit zero alone cannot confirm fit.
+Use the [upstream build dependencies](https://grapheneos.org/build#build-dependencies), a full checkout on x86-64 Linux and e2fsprogs. The command below selects `aosp_arm64-cur-userdebug`, clears `OFFICIAL_BUILD` and uses the checkout-relative output directory `out/serenity`. It requests `systemimage` along with `checkvintf`, `apexd_host`, `deapexer`, `debugfs`, `fsck.erofs` and `avbtool`. Building the tools leaves the device-specific tests for a separate step.
+
+The helper reads the ext4 image with debugfs to check the system identity, setup apps and compatibility files. It checks both ARM runtime libraries and both WebView engine libraries. The load segments and stored APK entries must match the phone's 4 KiB memory pages. Allow about 300 MiB of temporary disk space for the WebView APK.
+
+An image above the dynamic group ceiling fails. For smaller images the helper separately reports whether they fit the current system partition. Read that result even if the command exits successfully.
 
 ```sh
 repo sync -c --no-tags

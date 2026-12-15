@@ -124,12 +124,15 @@ def check_elf(stream, size, elf_class):
         if len(raw) != phsize:
             raise ValueError("Truncated ELF program header")
         if wide:
-            tag, flags, start, _, _, length, memory, _ = program.unpack(raw)
+            tag, flags, start, addr, _, length, memory, alignment = program.unpack(raw)
         else:
-            tag, start, _, _, length, memory, flags, _ = program.unpack(raw)
+            tag, start, addr, _, length, memory, flags, alignment = program.unpack(raw)
         if length and start + length > size:
             raise ValueError("ELF segment extends beyond the file")
         if tag == 1:  # PT_LOAD
+            if (alignment < PROFILE["page_size"] or alignment & (alignment - 1)
+                    or (start - addr) % alignment):
+                raise ValueError("ELF load segment has incompatible page alignment")
             if length > memory:
                 raise ValueError("Invalid ELF load segment")
             if flags & 1 and length:
@@ -151,6 +154,14 @@ def check_webview(stream):
                 entry = apk.getinfo(path)
                 if entry.compress_type != zipfile.ZIP_STORED or entry.flag_bits & 1:
                     raise ValueError(f"Expected a stored, unencrypted WebView library at {path}")
+                # Read the local header. ZIP central-directory padding can differ.
+                stream.seek(entry.header_offset)
+                local = stream.read(30)
+                if len(local) != 30 or not local.startswith(b"PK\x03\x04"):
+                    raise ValueError(f"Invalid local APK header at {path}")
+                data_offset = entry.header_offset + 30 + sum(struct.unpack_from("<HH", local, 26))
+                if data_offset % PROFILE["page_size"]:
+                    raise ValueError(f"WebView library lacks page alignment at {path}")
                 with apk.open(entry) as library:
                     check_elf(library, entry.file_size, elf_class)
                     # Reading through EOF also checks the ZIP entry CRC.
@@ -268,15 +279,16 @@ def review(root):
 def build(root):
     out = root / "out/serenity"
     env = os.environ.copy()
-    for key in ("OFFICIAL_BUILD", "OUT_DIR_COMMON_BASE", "ALLOW_MISSING_DEPENDENCIES"):
+    for key in ("OFFICIAL_BUILD", "OUT_DIR_COMMON_BASE", "ALLOW_MISSING_DEPENDENCIES", "GSI_FILE_SYSTEM_TYPE"):
         env.pop(key, None)
-    env["OUT_DIR"] = str(out)
+    # Soong resolves host tool paths relative to the checkout.
+    env["OUT_DIR"] = str(out.relative_to(root))
     subprocess.run(["bash", "-c", """
         source build/envsetup.sh || exit 1
         lunch aosp_arm64-cur-userdebug || exit 1
         test "$TARGET_PRODUCT" = aosp_arm64 || exit 1
         test "$TARGET_BUILD_VARIANT" = userdebug || exit 1
-        m systemimage checkvintf
+        m systemimage checkvintf apexd_host deapexer debugfs fsck.erofs avbtool
     """], cwd=root, env=env, check=True)
     inspect_image(out / "target/product/generic_arm64/system.img")
 
