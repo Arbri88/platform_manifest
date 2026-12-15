@@ -15,10 +15,14 @@ The isolated preview passed all six navigation and return checks on Android 15. 
 
 ## 2. Boot the system in an emulator
 
-- [ ] Prepare an x86-64 Linux build machine. The [upstream requirements](https://grapheneos.org/build#build-dependencies) specify at least 32 GiB of RAM, 90 GiB for a lightweight sync and another 100 GiB or more for a typical build. Allow extra room for build artifacts.
-- [ ] In an empty workspace, initialize the private-os branch, sync the full manifest and verify the release and project pins. Keep `OFFICIAL_BUILD` unset. Use the upstream `sdk_phone64_x86_64` development target with `userdebug`. See the [build checks](README.md#emulator-development).
-- [ ] Build the image, boot it from a clean data partition, complete setup offline and reboot. Verify that setup runs once, the launcher appears, Privacy controls opens and the app has only its declared permissions.
-- [ ] Test a second profile and each app's network and sensor permissions. Test with Google Play absent. Any later Google Play installation must remain optional. Keep optional Linux tools isolated from the system and out of the first boot milestone.
+- [x] Build on x86-64 Linux with hardware virtualization. The test host had 16 vCPUs, 64 GiB RAM and a 500 GiB disk. See the [upstream requirements](https://grapheneos.org/build#build-dependencies).
+- [x] Sync and verify all 1,062 project revisions. Build `sdk_phone64_x86_64-cur-userdebug` with `OFFICIAL_BUILD` unset. The initial image included SdkSetup, which completed setup automatically. The [tested change](https://github.com/Arbri88/platform_packages_apps_SetupWizard2/commit/8b70e55540bde31a3d6e931a1cdb2f8b99d14552) makes SetupWizard2 replace it. The rebuilt tree matches the updated pins.
+- [x] Boot the packaged SDK image on a fresh virtual device. Complete setup with airplane mode on and Wi-Fi off. The launcher appeared, Privacy controls opened and setup stayed complete after a reboot. All 19 network checks during setup reported no default network.
+- [x] Test all six Privacy controls links and return paths. Create a second user, complete setup offline and open the app. Google Play Store and Play services were absent.
+- [x] Check the app's permissions. Its APK declares only `ACCESS_NETWORK_STATE`. The OS also grants [Sensors](https://grapheneos.org/features#sensors-permission-toggle) by default. Denial through Settings persisted on reboot and remained separate per user. The app opened with Sensors denied and had no Internet permission.
+- [ ] Extend per-profile network and sensor checks to other apps. Keep any future Google Play installation optional.
+
+Android Emulator 37.2.1 booted the packaged Android 17 image in 45.178 seconds and rebooted it in 28.675 seconds on the test host. These timings describe this run only. The tested SDK ZIP was 1,741,522,400 bytes with SHA-256 `62ae378119a89b076f26e723d9de1125dca63f6a60f2415c6a6675f036d403e6`. The build used development keys. The tests cover setup and app behavior on virtual hardware and provide no assurance of Redmi compatibility or release security.
 
 ## 3. Establish device support in parallel
 

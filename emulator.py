@@ -85,11 +85,17 @@ def main():
             source build/envsetup.sh || exit 1
             lunch sdk_phone64_x86_64-cur-userdebug || exit 1
             test "$TARGET_PRODUCT" = sdk_phone64_x86_64 || exit 1
-            m || exit 1
+            m droid emu_img_zip || exit 1
             test -n "$ANDROID_PRODUCT_OUT" || exit 1
             test -s "$ANDROID_PRODUCT_OUT/system.img" || exit 1
-            test -s "$ANDROID_PRODUCT_OUT/system_ext/app/PrivateOSControls/PrivateOSControls.apk" ||
-                test -s "$ANDROID_PRODUCT_OUT/system/system_ext/app/PrivateOSControls/PrivateOSControls.apk" ||
+            test -s "$ANDROID_PRODUCT_OUT/sdk-repo-linux-system-images.zip" || exit 1
+            ext="$ANDROID_PRODUCT_OUT/system_ext"
+            test -d "$ext" || ext="$ANDROID_PRODUCT_OUT/system/system_ext"
+            test -s "$ext/priv-app/SetupWizard2/SetupWizard2.apk" ||
+                { echo "Setup wizard missing from staged system files" >&2; exit 1; }
+            test ! -e "$ext/priv-app/SdkSetup/SdkSetup.apk" ||
+                { echo "SdkSetup would skip the first-run wizard" >&2; exit 1; }
+            test -s "$ext/app/PrivateOSControls/PrivateOSControls.apk" ||
                 { echo "Privacy controls missing from staged system files" >&2; exit 1; }
         """], env=env, check=True)
 

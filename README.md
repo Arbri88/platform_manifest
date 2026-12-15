@@ -4,7 +4,9 @@ An independent Android 17 QPR2 development fork based on the [GrapheneOS 2026121
 
 See the [replacement plan](PLAN.md) for the current checks, hardware requirements and release criteria. There is no Redmi A5 installation image.
 
-The fork customizes the [startup artwork](https://github.com/Arbri88/branding/tree/371c9d24fa6441ee1be8e99ce6a41afeeceb3cde) and [setup screen](https://github.com/Arbri88/platform_packages_apps_SetupWizard2/tree/26f4f7fbfa8643fb38f6091ab3e2b7d677c6a3fe). It also adds [Privacy controls](https://github.com/Arbri88/platform_packages_apps_SetupWizard2/tree/26f4f7fbfa8643fb38f6091ab3e2b7d677c6a3fe/controls), an unprivileged app selected alongside the setup wizard. The separate Android 15 preview has passed six navigation tests. Device support, kernel and platform security components come from the upstream release. A full build and hardware tests are pending.
+The fork customizes the [startup artwork](https://github.com/Arbri88/branding/tree/371c9d24fa6441ee1be8e99ce6a41afeeceb3cde) and [setup screen](https://github.com/Arbri88/platform_packages_apps_SetupWizard2/tree/8b70e55540bde31a3d6e931a1cdb2f8b99d14552). It also adds [Privacy controls](https://github.com/Arbri88/platform_packages_apps_SetupWizard2/tree/8b70e55540bde31a3d6e931a1cdb2f8b99d14552/controls), an unprivileged app selected alongside the setup wizard. Device support, kernel and platform security components come from the upstream release.
+
+The x86-64 development image booted in Android Emulator. A fresh virtual device created from the packaged image completed offline setup, reached the launcher and reopened Privacy controls after a reboot. See the [emulator results](PLAN.md#2-boot-the-system-in-an-emulator). Physical hardware remains untested.
 
 ## Check out the two components
 
@@ -24,6 +26,8 @@ The checkout above fetches two components. A full build needs the remaining proj
 
 From the root of the Repo checkout, run `python3 .repo/manifests/emulator.py` for read-only checks of the component revisions, basic host requirements and source tree. The check is intentionally limited to the two custom projects and a few platform prerequisites.
 
-On a suitable Linux builder, follow the [upstream instructions](https://grapheneos.org/build) for host dependencies and complete the full checkout with `repo sync`. Run `python3 .repo/manifests/emulator.py --build` to request a development build for `sdk_phone64_x86_64`. This command unsets `OFFICIAL_BUILD`, builds with `m` and checks for a system image and the controls APK in the output. It has no flash or phone commands. A full build and emulator boot still require validation.
+On a suitable Linux builder, follow the [upstream instructions](https://grapheneos.org/build) for host dependencies and complete the full checkout with `repo sync`. Run `python3 .repo/manifests/emulator.py --build` to request a development build for `sdk_phone64_x86_64`. This unsets `OFFICIAL_BUILD` and runs `m droid emu_img_zip`. The output checks require the system image, the SDK archive, SetupWizard2 and Privacy controls. They reject the emulator's automatic setup app because it skips the welcome screen.
+
+The [SDK emulator package](https://source.android.com/docs/setup/test/avd) is `out/target/product/emu64x/sdk-repo-linux-system-images.zip`. Use a fresh virtual device to test first boot. This package uses development keys and targets x86-64 emulation only.
 
 The upstream tag authenticates the original manifest. The downstream changes are separate. Each component retains its own licenses and notices.
